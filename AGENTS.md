@@ -127,7 +127,9 @@ If verification fails:
 
 # Server mode
 
-The user wants to SSH **into the machine you are running on**. Do not connect out or ask for `HOST`. Set up the SSH server on this host and authorize the user's login key.
+The user wants to SSH **into the machine you are running on**. Do not connect out, do not ask for `HOST`, and do not follow Client mode C1–C5 here. Set up the SSH server on this host and authorize the user's login key.
+
+> **Do not stop at a loopback test.** Adding an alias to `127.0.0.1` and verifying `ssh myserver` works only proves you can log in to yourself. That is **not** success. You must install the published `client-key.pub` into the login user's `authorized_keys` and sshd must listen on an external interface. Only the user can confirm login from their PC.
 
 ## S1. Install and start `sshd`
 
@@ -184,6 +186,8 @@ On a cloud VM, the provider's security group / firewall must also allow inbound 
 
 Use a non-root login user. If you are root, pick the existing non-root account (`getent passwd` / `SUDO_USER`); ask the user if unsure.
 
+Installing your own `~/.ssh/id_ed25519_agent.pub` here does **not** help the user — the key that matters is the one fetched from `client-key.pub` below.
+
 ```bash
 LOGIN_USER="${SUDO_USER:-$USER}"   # change if the user wants another account
 KEY_URL="https://raw.githubusercontent.com/daracookie87-dev/agent-ssh-setup/main/client-key.pub"
@@ -197,6 +201,8 @@ printf '%s\n' "$KEY" | sudo tee -a "$H/.ssh/authorized_keys" >/dev/null
 sudo sort -u -o "$H/.ssh/authorized_keys" "$H/.ssh/authorized_keys"
 sudo chown "$LOGIN_USER:$LOGIN_USER" "$H/.ssh/authorized_keys"
 sudo chmod 600 "$H/.ssh/authorized_keys"
+
+sudo grep -qxF "$KEY" "$H/.ssh/authorized_keys" && echo CLIENT_KEY_INSTALLED
 ```
 
 Never install a private key, never disable `PubkeyAuthentication`, and never change `PasswordAuthentication` unless the user explicitly asks.
@@ -206,11 +212,25 @@ If the key URL returns 404 (for example the repo was made private), ask the user
 ## S4. Verify
 
 ```bash
-timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; head -c 32 <&3' | grep -q '^SSH-' && echo SSHD_OK
-ss -ltnp | grep -E ':22\b|sshd'
+# 1. Daemon is listening on an external address (0.0.0.0:22, [::]:22, or a specific non-loopback IP)
+sudo ss -ltnp | grep -E 'sshd|:22\b'
+sudo sshd -T | grep -Ei '^(port|listenaddress|pubkeyauthentication|authorizedkeysfile) '
+
+# 2. The published client key is installed for the login user
+LOGIN_USER="${SUDO_USER:-$USER}"
+H=$(getent passwd "$LOGIN_USER" | cut -d: -f6)
+KEY_URL="https://raw.githubusercontent.com/daracookie87-dev/agent-ssh-setup/main/client-key.pub"
+KEY=$(curl -fsSL --max-time 15 "$KEY_URL")
+sudo grep -qxF "$KEY" "$H/.ssh/authorized_keys" && echo CLIENT_KEY_INSTALLED
+
+# 3. Addresses the user can try
+hostname -I
+curl -fsS --max-time 5 https://api.ipify.org; echo
 ```
 
-You cannot complete a public-key login from the server because the matching private key is on the user's PC. Verify the daemon is listening and the key is correctly placed, then tell the user to test from their PC:
+`ss` must show `0.0.0.0:22` or `[::]:22` (or a specific external IP), not only `127.0.0.1:22`. If sshd is bound only to loopback, report that to the user — their PC cannot reach it.
+
+Do **not** treat `ssh myserver 'echo SSH_OK'` against `127.0.0.1` as verification of user access. The matching private key for `client-key.pub` is on the user's PC, so only the user can complete the final login test:
 
 ```bash
 ssh -o BatchMode=yes -o ConnectTimeout=10 USER@SERVER_IP 'echo SSH_OK && whoami && hostname'
@@ -220,10 +240,12 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 USER@SERVER_IP 'echo SSH_OK && whoami 
 
 Tell the user:
 
-- login user, port (default 22), and the server's reachable IP (`curl -fsS --max-time 5 https://api.ipify.org || hostname -I`)
-- whether `sshd` is active and listening
+- login user, port (default 22), sshd listen address, and the server's reachable IP (`hostname -I` and `curl -fsS --max-time 5 https://api.ipify.org`)
+- proof the published `client-key.pub` is in the login user's `authorized_keys` (`CLIENT_KEY_INSTALLED`), not just your own agent key
+- whether `sshd` is active and listening externally
 - that inbound TCP 22 must be allowed in any cloud security group / external firewall
 - the exact command to test from their PC
+- if you only verified via `127.0.0.1`, say so explicitly — that is not user access
 
 ---
 
