@@ -182,6 +182,16 @@ Do not flush iptables/nftables or change the default firewall policy. If another
 
 On a cloud VM, the provider's security group / firewall must also allow inbound TCP 22. You usually cannot change that from the guest; tell the user explicitly.
 
+### Different networks
+
+A private LAN address on the server (e.g. `192.168.x.x`) is **not** reachable from a user's PC on another network. Do not report a LAN IP as the address unless the user confirms it is routable from their PC. Use one of these instead:
+
+- **Overlay network (preferred):** Tailscale / ZeroTier / WireGuard on both the server and the user's PC, signed in to the same account. Give the server's overlay IP (Tailscale uses `100.x.y.z`). sshd must listen on that address (`ListenAddress 0.0.0.0` or the overlay IP) and any local firewall must allow the overlay interface.
+- **Public IP + router port-forward:** needs a public IP and forwarding TCP 22 to the server; warn that this exposes SSH to the internet — require key-only auth and a strong `PasswordAuthentication no` setting if the user agrees.
+- **TCP tunnel:** e.g. `cloudflared` or an SSH reverse tunnel through a jump host.
+
+The agent cannot confirm cross-network reachability from the server itself; the final test must come from the user's PC or from a third machine on the same network as the user's PC.
+
 ## S3. Authorize the user's login key
 
 Use a non-root login user. If you are root, pick the existing non-root account (`getent passwd` / `SUDO_USER`); ask the user if unsure.
