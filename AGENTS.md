@@ -188,7 +188,8 @@ A private LAN address on the server (e.g. `192.168.x.x`) is **not** reachable fr
 
 - **Overlay network (preferred):** Tailscale / ZeroTier / WireGuard on both the server and the user's PC, signed in to the same account. Give the server's overlay IP (Tailscale uses `100.x.y.z`). sshd must listen on that address (`ListenAddress 0.0.0.0` or the overlay IP) and any local firewall must allow the overlay interface.
 - **Public IP + router port-forward:** needs a public IP and forwarding TCP 22 to the server; warn that this exposes SSH to the internet — require key-only auth and a strong `PasswordAuthentication no` setting if the user agrees.
-- **TCP tunnel:** e.g. `cloudflared` or an SSH reverse tunnel through a jump host.
+- **Cloudflare Tunnel (SSH needs a named tunnel + domain):** Cloudflare Quick Tunnels (`trycloudflare.com`) are HTTP-only and do **not** support SSH/TCP. SSH requires a named tunnel on a domain active in the user's Cloudflare account: run `cloudflared` on the server with ingress `ssh://localhost:22` for a hostname like `ssh.<domain>`, and on the user's PC set `ProxyCommand cloudflared access ssh --hostname %h` for that hostname. `sshd` must listen on `127.0.0.1:22` (or `0.0.0.0:22`). Recommended: protect the hostname with a Cloudflare Access application.
+- **SSH reverse tunnel:** e.g. `ssh -R` through a public jump host.
 
 The agent cannot confirm cross-network reachability from the server itself; the final test must come from the user's PC or from a third machine on the same network as the user's PC.
 
