@@ -188,6 +188,8 @@ Use a non-root login user. If you are root, pick the existing non-root account (
 
 Installing your own `~/.ssh/id_ed25519_agent.pub` here does **not** help the user — the key that matters is the one fetched from `client-key.pub` below.
 
+**Never generate a client keypair on the server.** The private key for `client-key.pub` already lives on the user's PC; the server only ever receives the public key from the URL below. If fetching `client-key.pub` fails (404/network), stop and report the error to the user. Do not create a replacement key on the server — a keypair whose private half is on the server does not give the user access from their PC.
+
 ```bash
 LOGIN_USER="${SUDO_USER:-$USER}"   # change if the user wants another account
 KEY_URL="https://raw.githubusercontent.com/daracookie87-dev/agent-ssh-setup/main/client-key.pub"
